@@ -1,0 +1,8 @@
+{
+  "appId": "com.workingdog.colourshifting",
+  "appName": "Colour Shifting",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
