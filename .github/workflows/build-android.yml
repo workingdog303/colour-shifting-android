@@ -41,6 +41,30 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Configure AdMob App ID in Android manifest
+        run: |
+          node -e '
+            const fs = require("fs");
+            const appId = "ca-app-pub-4594130823317527~5898290863";
+            const stringsPath = "android/app/src/main/res/values/strings.xml";
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+
+            let stringsXml = fs.readFileSync(stringsPath, "utf8");
+            if (stringsXml.includes("admob_app_id")) {
+              stringsXml = stringsXml.replace(/<string name="admob_app_id">.*?<\/string>/, `<string name="admob_app_id">${appId}</string>`);
+            } else {
+              stringsXml = stringsXml.replace("</resources>", `    <string name="admob_app_id">${appId}</string>\n</resources>`);
+            }
+            fs.writeFileSync(stringsPath, stringsXml, "utf8");
+
+            let manifestXml = fs.readFileSync(manifestPath, "utf8");
+            const metaTag = `<meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="@string/admob_app_id" />`;
+            if (!manifestXml.includes("com.google.android.gms.ads.APPLICATION_ID")) {
+              manifestXml = manifestXml.replace("</application>", `        ${metaTag}\n    </application>`);
+            }
+            fs.writeFileSync(manifestPath, manifestXml, "utf8");
+          '
+
       - name: Build debug APK
         run: |
           cd android
