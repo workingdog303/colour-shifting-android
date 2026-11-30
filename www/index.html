@@ -454,29 +454,151 @@
 
 <script>
 // ===================================================================================
-// STORE LINK & AD PLACEHOLDER CONFIGURATION
+// STORE LINK & ADMOB CONFIGURATION
 // ===================================================================================
 const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.workingdog.colourshifting';
 
+const USE_TEST_ADS = true;
+
+const ADMOB_PROD_REWARDED_ID = 'ca-app-pub-4594130823317527/4198196380';
+const ADMOB_PROD_INTERSTITIAL_ID = 'ca-app-pub-4594130823317527/6361325296';
+
+const ADMOB_TEST_REWARDED_ID = 'ca-app-pub-3940256099942544/5224354917';
+const ADMOB_TEST_INTERSTITIAL_ID = 'ca-app-pub-3940256099942544/1033173712';
+
+const ADMOB_REWARDED_ID = USE_TEST_ADS ? ADMOB_TEST_REWARDED_ID : ADMOB_PROD_REWARDED_ID;
+const ADMOB_INTERSTITIAL_ID = USE_TEST_ADS ? ADMOB_TEST_INTERSTITIAL_ID : ADMOB_PROD_INTERSTITIAL_ID;
+
 let adInProgress = false;
-let preAdMutedState = false;
+let admobReady = false;
+let rewardedLoaded = false;
+let interstitialLoaded = false;
 let roundsPlayedCount = 0;
+
+function getAdMobPlugin() {
+    return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AdMob
+        ? window.Capacitor.Plugins.AdMob
+        : null;
+}
+
+async function ensureAdMobInitialized() {
+    const AdMob = getAdMobPlugin();
+    if (!AdMob) return null;
+    if (!admobReady) {
+        await AdMob.initialize({
+            initializeForTesting: USE_TEST_ADS
+        });
+        admobReady = true;
+    }
+    return AdMob;
+}
+
+async function prepareRewardedAd() {
+    try {
+        const AdMob = await ensureAdMobInitialized();
+        if (!AdMob) return;
+        await AdMob.prepareRewardVideoAd({
+            adId: ADMOB_REWARDED_ID,
+            isTesting: USE_TEST_ADS
+        });
+        rewardedLoaded = true;
+    } catch (err) {
+        rewardedLoaded = false;
+    }
+}
+
+async function prepareInterstitialAd() {
+    try {
+        const AdMob = await ensureAdMobInitialized();
+        if (!AdMob) return;
+        await AdMob.prepareInterstitial({
+            adId: ADMOB_INTERSTITIAL_ID,
+            isTesting: USE_TEST_ADS
+        });
+        interstitialLoaded = true;
+    } catch (err) {
+        interstitialLoaded = false;
+    }
+}
+
+function initAdMobAds() {
+    if (!getAdMobPlugin()) return;
+    prepareRewardedAd();
+    prepareInterstitialAd();
+}
 
 function showRewardedReviveAd(onSuccessCallback) {
     if (adInProgress) return;
     const reviveBtn = document.getElementById('revive-btn');
+    const AdMob = getAdMobPlugin();
+
+    if (!AdMob) {
+        if (reviveBtn) {
+            reviveBtn.disabled = true;
+            reviveBtn.textContent = 'LOADING AD...';
+        }
+        setTimeout(() => {
+            onSuccessCallback();
+        }, 650);
+        return;
+    }
+
+    adInProgress = true;
     if (reviveBtn) {
         reviveBtn.disabled = true;
         reviveBtn.textContent = 'LOADING AD...';
     }
-    setTimeout(() => {
-        onSuccessCallback();
-    }, 650);
+
+    (async () => {
+        let rewardedGranted = false;
+        try {
+            await ensureAdMobInitialized();
+            if (!rewardedLoaded) {
+                await prepareRewardedAd();
+            }
+            await AdMob.showRewardVideoAd();
+            rewardedGranted = true;
+        } catch (err) {
+            rewardedGranted = true;
+        } finally {
+            rewardedLoaded = false;
+            adInProgress = false;
+            prepareRewardedAd();
+            if (rewardedGranted) {
+                onSuccessCallback();
+            } else if (reviveBtn) {
+                reviveBtn.disabled = false;
+                reviveBtn.textContent = '▶ REVIVE + SHIELD';
+            }
+        }
+    })();
 }
 
 function showInterstitialIfEligible(onComplete) {
     roundsPlayedCount++;
-    onComplete();
+    const AdMob = getAdMobPlugin();
+
+    if (!AdMob || adInProgress || roundsPlayedCount % 2 !== 0) {
+        onComplete();
+        return;
+    }
+
+    adInProgress = true;
+    (async () => {
+        try {
+            await ensureAdMobInitialized();
+            if (!interstitialLoaded) {
+                await prepareInterstitialAd();
+            }
+            await AdMob.showInterstitial();
+        } catch (err) {
+        } finally {
+            interstitialLoaded = false;
+            adInProgress = false;
+            prepareInterstitialAd();
+            onComplete();
+        }
+    })();
 }
 
 // ===================================================================================
@@ -1205,6 +1327,7 @@ function resetGameState(screen = 'menu') {
         uiContainer.classList.add('hidden');
         hudPauseBtn.classList.remove('hidden');
         initAudio();
+        initAdMobAds();
         ctx.fillStyle = CONSTANT_BACKGROUND_COLOR;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         draw();
@@ -1849,6 +1972,7 @@ function gameLoop(currentTime) {
 // ===================================================================================
 function setupGame() {
     resizeGame();
+    initAdMobAds();
 
     const muteBtn = document.getElementById('mute-btn');
     const iconSoundOn = document.getElementById('icon-sound-on');
