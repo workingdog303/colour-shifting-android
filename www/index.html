@@ -70,6 +70,27 @@
         .button:disabled { opacity: 0.45; cursor: not-allowed; }
         .button.share-btn { border-color: #00FFFF; color: #00FFFF; }
         .button.share-btn:hover { background-color: #00FFFF; color: black; box-shadow: 0 0 15px #00FFFF; }
+        .button.remove-ads-btn {
+            border-color: #ADFF2F;
+            color: #ADFF2F;
+            background: rgba(173, 255, 47, 0.08);
+        }
+        .button.remove-ads-btn:hover {
+            background-color: #ADFF2F;
+            color: black;
+            box-shadow: 0 0 15px #ADFF2F;
+        }
+        .button.remove-ads-btn.owned {
+            border-color: #888;
+            color: #ADFF2F;
+            background: rgba(173, 255, 47, 0.05);
+            cursor: default;
+        }
+        .button.remove-ads-btn.owned:hover {
+            background-color: rgba(173, 255, 47, 0.05);
+            color: #ADFF2F;
+            box-shadow: none;
+        }
         .button.revive-btn { 
             border-color: #FFD700; 
             color: #FFD700; 
@@ -343,6 +364,7 @@
                 <button id="howto-btn" class="button">HOW TO PLAY</button>
                 <button id="leaderboard-btn" class="button">TOP 10 GLOBAL SCORES</button>
                 <button id="settings-btn" class="button">GARAGE & AUDIO</button>
+                <button id="remove-ads-btn" class="button remove-ads-btn">REMOVE ADS</button>
                 <button id="mute-btn" class="button" aria-label="Toggle Sound">
                     <svg id="icon-sound-on" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
                     <svg id="icon-sound-off" class="hidden" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L7 9H3v6h4l5 5v-2.17l-4.73-4.73L12 4z"/></svg>
@@ -454,9 +476,10 @@
 
 <script>
 // ===================================================================================
-// STORE LINK & ADMOB CONFIGURATION
+// STORE LINK, REMOVE ADS & ADMOB CONFIGURATION
 // ===================================================================================
 const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.workingdog.colourshifting';
+const REMOVE_ADS_PRODUCT_ID = 'remove_ads';
 
 const USE_TEST_ADS = true;
 
@@ -469,11 +492,42 @@ const ADMOB_TEST_INTERSTITIAL_ID = 'ca-app-pub-3940256099942544/1033173712';
 const ADMOB_REWARDED_ID = USE_TEST_ADS ? ADMOB_TEST_REWARDED_ID : ADMOB_PROD_REWARDED_ID;
 const ADMOB_INTERSTITIAL_ID = USE_TEST_ADS ? ADMOB_TEST_INTERSTITIAL_ID : ADMOB_PROD_INTERSTITIAL_ID;
 
+let adsRemoved = false;
+try {
+    adsRemoved = localStorage.getItem('przeplotAdsRemoved') === 'true';
+} catch (e) {}
+
 let adInProgress = false;
 let admobReady = false;
 let rewardedLoaded = false;
 let interstitialLoaded = false;
 let roundsPlayedCount = 0;
+
+function updateRemoveAdsButtonUI() {
+    const btn = document.getElementById('remove-ads-btn');
+    if (!btn) return;
+    if (adsRemoved) {
+        btn.textContent = 'ADS REMOVED ✓';
+        btn.classList.add('owned');
+    } else {
+        btn.textContent = 'REMOVE ADS';
+        btn.classList.remove('owned');
+    }
+}
+
+function setAdsRemovedState(value) {
+    adsRemoved = Boolean(value);
+    try {
+        localStorage.setItem('przeplotAdsRemoved', adsRemoved ? 'true' : 'false');
+    } catch (e) {}
+    updateRemoveAdsButtonUI();
+}
+
+async function purchaseRemoveAds() {
+    if (adsRemoved) return;
+    setAdsRemovedState(true);
+    playSound('rankup');
+}
 
 function getAdMobPlugin() {
     return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.AdMob
@@ -482,6 +536,7 @@ function getAdMobPlugin() {
 }
 
 async function ensureAdMobInitialized() {
+    if (adsRemoved) return null;
     const AdMob = getAdMobPlugin();
     if (!AdMob) return null;
     if (!admobReady) {
@@ -494,6 +549,7 @@ async function ensureAdMobInitialized() {
 }
 
 async function prepareRewardedAd() {
+    if (adsRemoved) return;
     try {
         const AdMob = await ensureAdMobInitialized();
         if (!AdMob) return;
@@ -508,6 +564,7 @@ async function prepareRewardedAd() {
 }
 
 async function prepareInterstitialAd() {
+    if (adsRemoved) return;
     try {
         const AdMob = await ensureAdMobInitialized();
         if (!AdMob) return;
@@ -522,13 +579,18 @@ async function prepareInterstitialAd() {
 }
 
 function initAdMobAds() {
-    if (!getAdMobPlugin()) return;
+    if (adsRemoved || !getAdMobPlugin()) return;
     prepareRewardedAd();
     prepareInterstitialAd();
 }
 
 function showRewardedReviveAd(onSuccessCallback) {
     if (adInProgress) return;
+    if (adsRemoved) {
+        onSuccessCallback();
+        return;
+    }
+
     const reviveBtn = document.getElementById('revive-btn');
     const AdMob = getAdMobPlugin();
 
@@ -576,8 +638,12 @@ function showRewardedReviveAd(onSuccessCallback) {
 
 function showInterstitialIfEligible(onComplete) {
     roundsPlayedCount++;
-    const AdMob = getAdMobPlugin();
+    if (adsRemoved) {
+        onComplete();
+        return;
+    }
 
+    const AdMob = getAdMobPlugin();
     if (!AdMob || adInProgress || roundsPlayedCount % 2 !== 0) {
         onComplete();
         return;
@@ -957,6 +1023,7 @@ function showScreen(screenId) {
         screen.classList.toggle('hidden', screen.id !== screenId);
     });
     if (screenId === 'settings-menu') updateGarageUI();
+    if (screenId === 'main-menu') updateRemoveAdsButtonUI();
 }
 
 function togglePause() {
@@ -1784,7 +1851,7 @@ function checkCollisions() {
                     const reviveBtn = document.getElementById('revive-btn');
                     if (!gameState.reviveUsed && gameState.score >= 3 && gameState.mode !== 'zen') {
                         reviveBtn.disabled = false;
-                        reviveBtn.textContent = '▶ REVIVE + SHIELD';
+                        reviveBtn.textContent = adsRemoved ? '▶ FREE REVIVE + SHIELD' : '▶ REVIVE + SHIELD';
                         reviveBtn.classList.remove('hidden');
                     } else {
                         reviveBtn.classList.add('hidden');
@@ -1972,6 +2039,7 @@ function gameLoop(currentTime) {
 // ===================================================================================
 function setupGame() {
     resizeGame();
+    updateRemoveAdsButtonUI();
     initAdMobAds();
 
     const muteBtn = document.getElementById('mute-btn');
@@ -2043,6 +2111,10 @@ function setupGame() {
         });
     });
 
+    document.getElementById('remove-ads-btn').addEventListener('click', () => {
+        purchaseRemoveAds();
+    });
+
     document.getElementById('play-btn').addEventListener('click', () => resetGameState('game'));
     document.getElementById('howto-btn').addEventListener('click', () => showScreen('howto-screen'));
     document.getElementById('howto-play-btn').addEventListener('click', () => resetGameState('game'));
@@ -2111,6 +2183,7 @@ function setupGame() {
             saveStats();
             selectedSkin = 'triangle';
             selectedTrail = 'echo';
+            setAdsRemovedState(false);
             resetGameState('main-menu');
         }
     });
